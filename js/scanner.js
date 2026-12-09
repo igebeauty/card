@@ -154,7 +154,7 @@
     const e2 = ((r1 + r2) * 7) / total;
 
     let bestDigit = -1;
-    let bestErr = 1.5;
+    let bestErr = 0.85;
     for (let d = 0; d < 10; d++) {
       const p = candidates[d];
       const pe1 = p[0] + p[1];
@@ -314,7 +314,7 @@
     const e3 = (r3 + r4) / unit;
 
     let bestCode = -1;
-    let bestErr = 2.95;
+    let bestErr = 1.85;
 
     for (let code = 0; code <= 105; code++) {
       const pe = CODE128_EDGES[code];
@@ -365,7 +365,7 @@
       Math.abs((runs[offset + 1] + runs[offset + 2]) / unit - (stopPat[1] + stopPat[2])) +
       Math.abs((runs[offset + 2] + runs[offset + 3]) / unit - (stopPat[2] + stopPat[3])) +
       Math.abs((runs[offset + 3] + runs[offset + 4]) / unit - (stopPat[3] + stopPat[4]));
-    return (eErr * 1.1 + wErr * 0.35) < 3.4;
+    return (eErr * 1.1 + wErr * 0.35) < 2.25;
   }
 
   function isCode128ReversedStop(runs, offset) {
@@ -384,7 +384,7 @@
       Math.abs((runs[offset + 1] + runs[offset + 2]) / unit - (stopPat[5] + stopPat[4])) +
       Math.abs((runs[offset + 2] + runs[offset + 3]) / unit - (stopPat[4] + stopPat[3])) +
       Math.abs((runs[offset + 3] + runs[offset + 4]) / unit - (stopPat[3] + stopPat[2]));
-    return (eErr * 1.1 + wErr * 0.35) < 3.4;
+    return (eErr * 1.1 + wErr * 0.35) < 2.25;
   }
 
   function interpretCode128Codes(codes) {
@@ -460,7 +460,7 @@
           pos += 6;
         }
 
-        if (stopped) {
+        if (stopped && hasQuietZoneAfter(runs, pos + 7, modEst)) {
           const decoded = interpretCode128Codes(codes);
           if (decoded) return decoded;
         }
@@ -484,7 +484,7 @@
             break;
           }
         }
-        if (foundStart) {
+        if (foundStart && hasQuietZoneAfter(runs, pos, modEst)) {
           const decoded = interpretCode128Codes(revCodes.reverse());
           if (decoded) return decoded;
         }
@@ -533,7 +533,7 @@
         pos += 10;
       }
 
-      if (stopped && out.length >= 2) {
+      if (stopped && out.length >= 4 && hasQuietZoneAfter(runs, pos + 9, modEst)) {
         return { value: out, format: 'code39', kind: 'barcode', label: 'Barcode (Code 39)' };
       }
     }
@@ -548,11 +548,11 @@
       const ssMin = Math.min(runs[i + 1], runs[i + 3]);
       const ssMax = Math.max(runs[i + 1], runs[i + 3]);
       if (sbMin <= 0 || ssMin <= 0) continue;
-      if (sbMax > sbMin * 2.1 || ssMax > ssMin * 2.1) continue;
+      if (sbMax > sbMin * 1.9 || ssMax > ssMin * 1.9) continue;
       const startBarEst = (runs[i] + runs[i + 2]) * 0.5;
       const startSpaceEst = (runs[i + 1] + runs[i + 3]) * 0.5;
       const narrowEst = (startBarEst + startSpaceEst) * 0.5;
-      if (narrowEst < 0.7 || !hasQuietZoneBefore(runs, i, narrowEst)) continue;
+      if (narrowEst < 1.1 || !hasQuietZoneBefore(runs, i, narrowEst)) continue;
 
       let out = '';
       let pos = i + 4;
@@ -577,7 +577,7 @@
         const spaces = [runs[pos + 1], runs[pos + 3], runs[pos + 5], runs[pos + 7], runs[pos + 9]];
         const bSorted = bars.slice().sort((a, b) => a - b);
         const sSorted = spaces.slice().sort((a, b) => a - b);
-        if (bSorted[3] <= bSorted[2] * 1.28 || sSorted[3] <= sSorted[2] * 1.28) break;
+        if (bSorted[3] <= bSorted[2] * 1.45 || sSorted[3] <= sSorted[2] * 1.45) break;
 
         const bThresh = (bSorted[2] + bSorted[3]) * 0.5;
         const sThresh = (sSorted[2] + sSorted[3]) * 0.5;
@@ -595,7 +595,7 @@
         pos += 10;
       }
 
-      if (stopped && out.length >= 6) {
+      if (stopped && out.length >= 6 && out.length % 2 === 0) {
         return { value: out, format: 'itf', kind: 'barcode', label: 'Barcode (ITF)' };
       }
     }
@@ -662,7 +662,7 @@
         if (v > mx) mx = v;
       }
       const range = mx - mn;
-      if (range < 14) {
+      if (range < 32) {
         outBin[i] = 0;
       } else {
         anyContrast = true;
@@ -681,7 +681,7 @@
       if (v < min) min = v;
       if (v > max) max = v;
     }
-    if (max - min < 18) return false;
+    if (max - min < 36) return false;
     const thresh = (min + max) * 0.52;
     for (let i = 0; i < len; i++) {
       outBin[i] = gray[i] < thresh ? 1 : 0;
@@ -690,6 +690,15 @@
   }
 
   function binarizeLineAdaptive(gray, len, bias, outBin) {
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < len; i++) {
+      const v = gray[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    if (max - min < 36) return false;
+    const effectiveBias = Math.max(8, bias || 8);
     const halfWin = Math.max(16, Math.floor(len / 12));
     const pref = new Int32Array(len + 1);
     for (let i = 0; i < len; i++) pref[i + 1] = pref[i] + gray[i];
@@ -697,7 +706,7 @@
       const l = Math.max(0, i - halfWin);
       const r = Math.min(len - 1, i + halfWin);
       const mean = (pref[r + 1] - pref[l]) / (r - l + 1);
-      outBin[i] = gray[i] < mean - bias ? 1 : 0;
+      outBin[i] = gray[i] < mean - effectiveBias ? 1 : 0;
     }
     return true;
   }
@@ -786,9 +795,21 @@
     return a === 255 ? lum : Math.round((lum * a + 255 * (255 - a)) / 255);
   }
 
-  function decode1DFromImageData(imageData) {
+  function decode1DFromImageData(imageData, options) {
     const { data, width, height } = imageData;
     if (width < 40 || height < 20) return null;
+    const liveCamera = Boolean(options && options.liveCamera);
+    const votes = Object.create(null);
+    let firstSingleRes = null;
+
+    const recordHit = (res) => {
+      if (!res) return null;
+      const k = res.format + ':' + res.value;
+      votes[k] = (votes[k] || 0) + 1;
+      if (!firstSingleRes) firstSingleRes = res;
+      if (votes[k] >= 2) return res;
+      return null;
+    };
 
     const gray = new Uint8Array(width);
     const bin = new Uint8Array(width);
@@ -815,8 +836,8 @@
         gray[x] = Math.round((pixelLum(data, b0 + off) + pixelLum(data, b1 + off) + pixelLum(data, b2 + off)) / 3);
       }
 
-      const res = tryDecodeGrayLine(gray, width, bin, r < 3);
-      if (res) return res;
+      const confirmed = recordHit(tryDecodeGrayLine(gray, width, bin, !liveCamera && r < 3));
+      if (confirmed) return confirmed;
     }
 
     // 2. Vertical scanlines (3px horizontal strip average)
@@ -841,8 +862,8 @@
             pixelLum(data, rowBase + xNext * 4)) / 3
         );
       }
-      const res = tryDecodeGrayLine(vGray, height, vBin, c < 2);
-      if (res) return res;
+      const confirmed = recordHit(tryDecodeGrayLine(vGray, height, vBin, !liveCamera && c < 2));
+      if (confirmed) return confirmed;
     }
 
     // 3. Tilted diagonal scanlines (±15 deg, ±28 deg across center band)
@@ -861,7 +882,6 @@
         const cx = width * 0.5;
         const cy = height * centerFracs[cIdx];
 
-        // Trace backward to frame edge, then step forward
         let tMin = -maxDiag;
         let tMax = maxDiag;
         if (Math.abs(cosA) > 1e-6) {
@@ -889,12 +909,13 @@
           dGray[i] = pixelLum(data, (py * width + px) * 4);
         }
 
-        const res = tryDecodeGrayLine(dGray, len, dBin, false);
-        if (res) return res;
+        const confirmed = recordHit(tryDecodeGrayLine(dGray, len, dBin, false));
+        if (confirmed) return confirmed;
       }
     }
 
-    return null;
+    // For static image uploads allow single clean scanline; live camera strictly requires >= 2 agreeing scanlines
+    return liveCamera ? null : firstSingleRes;
   }
 
   /* =========================================================================
@@ -961,7 +982,7 @@
   let qrCanvas = null;
   let qrCtx = null;
 
-  async function decodeCanvas(canvas) {
+  async function decodeCanvas(canvas, options) {
     if (!canvas) return null;
 
     // 1. Native BarcodeDetector if supported (only accepts explicitly known symbology)
@@ -1008,13 +1029,13 @@
     }
 
     // 3. Pure-JS 1D Barcode Decoder at full canvas resolution (best for crisp 1D bars)
-    const barcodeRes = decode1DFromImageData(fullImgData);
+    const barcodeRes = decode1DFromImageData(fullImgData, options);
     if (barcodeRes) return barcodeRes;
 
     return null;
   }
 
-  function decodeImageDataSync(imageData) {
+  function decodeImageDataSync(imageData, options) {
     if (!imageData || !imageData.data) return null;
 
     // 1. Try QR Code via jsQR
@@ -1035,10 +1056,10 @@
     }
 
     // 2. Try 1D Barcode (EAN-13, EAN-8, Code 128, Code 39, ITF)
-    return decode1DFromImageData(imageData);
+    return decode1DFromImageData(imageData, options);
   }
 
-  async function decodeImageData(imageData) {
+  async function decodeImageData(imageData, options) {
     if (!imageData) return null;
     if (typeof document !== 'undefined' && getNativeDetector()) {
       const c = document.createElement('canvas');
@@ -1047,10 +1068,10 @@
       const ctx = c.getContext('2d');
       if (ctx) {
         ctx.putImageData(imageData, 0, 0);
-        return decodeCanvas(c);
+        return decodeCanvas(c, options);
       }
     }
-    return decodeImageDataSync(imageData);
+    return decodeImageDataSync(imageData, options);
   }
 
   /* =========================================================================
@@ -1287,6 +1308,22 @@
     let lastDecodeTs = 0;
     let decoding = false;
 
+    let lastCandidate = null;
+    const confirmOrFinish = (res) => {
+      if (!res || activeSession !== session) return;
+      if (res.kind === 'barcode') {
+        const now = Date.now();
+        if (lastCandidate && lastCandidate.value === res.value && (now - lastCandidate.ts) < 1200) {
+          lastCandidate = null;
+          finishScan(res);
+        } else {
+          lastCandidate = { value: res.value, ts: now };
+        }
+        return;
+      }
+      finishScan(res);
+    };
+
     const scanFrame = (ts) => {
       if (!activeSession || activeSession !== session || session.resolved) return;
       session.rafId = requestAnimationFrame(scanFrame);
@@ -1301,7 +1338,7 @@
         // 1. Direct native detection on live video element at native resolution
         const directRes = await detectWithNative(video);
         if (directRes && activeSession === session) {
-          finishScan(directRes);
+          confirmOrFinish(directRes);
           return;
         }
 
@@ -1316,9 +1353,9 @@
         }
         offCtx.drawImage(video, 0, 0, w, h);
 
-        const res = await decodeCanvas(offscreen);
+        const res = await decodeCanvas(offscreen, { liveCamera: true });
         if (res && activeSession === session) {
-          finishScan(res);
+          confirmOrFinish(res);
         }
       })()
         .catch(() => {})

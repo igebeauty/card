@@ -3,11 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>CustomerCard — Loyalty Card Wallet</title>
-  <meta name="description" content="A fast, offline-first customer and loyalty card wallet with big shop logo tiles and QR/barcode scanning." />
-  <meta property="og:title" content="CustomerCard — Loyalty Card Wallet" />
-  <meta property="og:description" content="Store all your customer and loyalty cards in one place with instant QR and barcode scanning." />
+  <title>CustomerCard — Private Offline Loyalty Card Wallet</title>
+  <meta name="description" content="Private, offline-first loyalty and customer card holder. Store QR codes and barcodes for supermarkets, restaurants, pharmacies, and shops safely on your device." />
+  <meta name="keywords" content="loyalty card wallet, customer card holder, QR code scanner, barcode wallet, store membership cards, offline card wallet, private loyalty pass" />
+  <meta name="author" content="CustomerCard" />
+  <meta name="robots" content="index, follow" />
+  <link id="cc-canonical-link" rel="canonical" href="https://github.com/igebeauty/card" />
+
+  <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="CustomerCard" />
+  <meta property="og:title" content="CustomerCard — Private Offline Loyalty Card Wallet" />
+  <meta property="og:description" content="Private, offline-first loyalty and customer card holder. Keep QR codes and barcodes for stores and restaurants safely on your own device." />
+  <meta id="cc-og-url" property="og:url" content="https://github.com/igebeauty/card" />
+  <meta property="og:locale" content="en_US" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="CustomerCard — Private Offline Loyalty Card Wallet" />
+  <meta name="twitter:description" content="Private, offline-first loyalty and customer card holder. Store QR codes and barcodes safely on your own device." />
+
   <meta name="theme-color" content="#F5F5F4" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2318181B'/%3E%3Crect x='13' y='19' width='38' height='26' rx='5' fill='none' stroke='%23FFFFFF' stroke-width='3.5'/%3E%3Cpath d='M19 28h10M19 36h26' stroke='%2360A5FA' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E" />
@@ -15,9 +30,39 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/app.css" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "CustomerCard",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Web, iOS, Android",
+    "description": "Private, offline-first loyalty and customer card holder for storing QR codes and barcodes directly on your device.",
+    "url": "https://github.com/igebeauty/card",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "featureList": [
+      "Private local storage with zero tracking",
+      "Camera and image QR code and 1D barcode scanning",
+      "Support for EAN-13, EAN-8, UPC-A, Code 128, Code 39, ITF, and QR Code",
+      "100+ international store logos grouped by region and category",
+      "JSON backup export and import"
+    ]
+  }
+  </script>
   <script>
     (function() {
       try {
+        if (window.location && /^https?:/i.test(window.location.href)) {
+          var cleanUrl = window.location.origin + window.location.pathname;
+          var canonical = document.getElementById('cc-canonical-link');
+          var ogUrl = document.getElementById('cc-og-url');
+          if (canonical) canonical.setAttribute('href', cleanUrl);
+          if (ogUrl) ogUrl.setAttribute('content', cleanUrl);
+        }
         var raw = localStorage.getItem('listed_wallet_v1') || localStorage.getItem('listed_shopping_app_v2');
         var theme = 'system';
         if (raw) {

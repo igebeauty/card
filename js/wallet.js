@@ -2,9 +2,9 @@
  * CustomerCard — Standalone Static Wallet Application
  * Zero build tools required. Works directly on any static web host or local folder.
  *
- * Advertisement banner configuration:
- *   Edit AD_SOURCE_URL below or update ./ad/ad.html with your 809x500 (1.618:1)
- *   <a href="..."><img src="..." alt="..." /></a> snippet.
+ * External advertisement source:
+ *   Fetches responsive banner or embed HTML from https://ads.ige.beauty/card/ads.html
+ *   and renders nothing if no ad data is returned.
  */
 (function (global) {
   'use strict';
@@ -12,23 +12,29 @@
   var STORAGE_KEY = 'listed_wallet_v1';
   var LEGACY_STORAGE_KEY = 'listed_shopping_app_v2';
 
-  // Change this URL or edit ./ad/ad.html to customize the bottom 809x500 (1.618:1) banner.
-  var AD_SOURCE_URL = './ad/ad.html';
-  var AD_FALLBACK_HREF = 'https://example.com';
-  var AD_FALLBACK_IMAGE = './ad/banner.svg';
+  var AD_SOURCE_URL = 'https://ads.ige.beauty/card/ads.html';
 
   var Catalog = global.CustomerCardCatalog || {
     CARD_COLORS: [{ id: 'cobalt', name: 'Cobalt', hex: '#2563EB' }],
+    SHOP_GROUPS: ['other'],
+    SUPPORTED_COUNTRIES: [{ code: 'GLOBAL', name: 'International', flag: '🌍' }],
     SHOPS_CATALOG: [],
     normalizeShopKey: function (s) { return String(s || '').trim().toLowerCase(); },
+    normalizeGroup: function (g) { return String(g || 'other').toLowerCase(); },
+    normalizeCountryCode: function (c) { return String(c || '').toUpperCase(); },
     resolveShopCatalogMatch: function () { return null; },
     resolveShopIconFilename: function () { return ''; },
-    pickShopColor: function () { return '#2563EB'; }
+    pickShopColor: function () { return '#2563EB'; },
+    resolveShopGroup: function () { return 'other'; },
+    detectBrowserCountry: function () { return 'GLOBAL'; },
+    detectCountryByIP: function () { return Promise.resolve(''); },
+    getQuickAddStores: function () { return []; }
   };
 
   var I18n = global.CustomerCardI18n || {
     SUPPORTED_LANGUAGES: [{ code: 'en', label: 'English' }],
     TRANSLATIONS: { en: {} },
+    detectBrowserLanguage: function () { return 'en'; },
     formatMessage: function (tpl, vars) {
       var out = String(tpl || '');
       if (!vars) return out;
@@ -43,12 +49,16 @@
      1. STATE & PERSISTENCE
      ========================================================================= */
   function createDefaultData() {
+    var browserLang = typeof I18n.detectBrowserLanguage === 'function'
+      ? I18n.detectBrowserLanguage()
+      : 'en';
     return {
       version: 1,
       shops: [],
       sortBy: 'recent',
       theme: 'system',
-      language: 'en'
+      language: browserLang,
+      country: ''
     };
   }
 
@@ -73,11 +83,15 @@
     var rawFmt = raw.cardFormat ? String(raw.cardFormat) : 'auto';
     var validFormats = ['auto', 'qr', 'barcode', 'ean13', 'ean8', 'upca', 'code128', 'code39', 'itf'];
     var cardFormat = validFormats.indexOf(rawFmt) !== -1 ? rawFmt : 'auto';
+    var group = raw.group
+      ? Catalog.normalizeGroup(raw.group)
+      : (catalogMatch ? Catalog.normalizeGroup(catalogMatch.group) : 'other');
 
     return {
       id: typeof raw.id === 'string' && raw.id ? raw.id : makeId(),
       name: canonicalName,
       color: clampColor(raw.color, canonicalName),
+      group: group,
       cardNumber: rawCard,
       cardFormat: cardFormat,
       note: raw.note ? String(raw.note).trim().slice(0, 120) : '',
@@ -90,21 +104,29 @@
 
   function sanitizeAppData(raw) {
     if (!raw || typeof raw !== 'object') return createDefaultData();
-    var validLangs = ['en', 'nl', 'es', 'fr'];
+    var validLangs = (I18n.SUPPORTED_LANGUAGES || []).map(function (l) { return l.code; });
+    if (validLangs.length === 0) validLangs = ['en'];
     var validThemes = ['light', 'dark', 'system'];
     var validSorts = ['recent', 'frequent', 'alpha', 'custom'];
+    var validCountries = (Catalog.SUPPORTED_COUNTRIES || []).map(function (c) { return c.code; });
 
     var shops = Array.isArray(raw.shops)
       ? raw.shops.map(sanitizeShop).filter(Boolean)
       : [];
 
     var normalizedSort = raw.sortBy === 'items' ? 'frequent' : raw.sortBy;
+    var rawCountry = typeof raw.country === 'string' ? raw.country.toUpperCase() : '';
+    var country = validCountries.indexOf(rawCountry) !== -1
+      ? rawCountry
+      : (shops.length > 0 ? 'GLOBAL' : '');
+
     return {
       version: 1,
       shops: shops,
       sortBy: validSorts.indexOf(normalizedSort) !== -1 ? normalizedSort : 'recent',
       theme: validThemes.indexOf(raw.theme) !== -1 ? raw.theme : 'system',
-      language: validLangs.indexOf(raw.language) !== -1 ? raw.language : 'en'
+      language: validLangs.indexOf(raw.language) !== -1 ? raw.language : 'en',
+      country: country
     };
   }
 
@@ -146,18 +168,21 @@
     }
   }
 
+  function applyLanguageMeta(lang) {
+    if (!document.documentElement) return;
+    document.documentElement.lang = lang || 'en';
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }
+
   var state = {
     data: loadAppData(),
     searchQuery: '',
+    quickAddQuery: '',
     filterMode: 'all', // 'all' | 'favorites'
     dragSourceId: null,
     dragOverId: null,
-    adState: {
-      href: AD_FALLBACK_HREF,
-      imageSrc: AD_FALLBACK_IMAGE,
-      alt: 'Featured offer — 809×500 golden ratio banner'
-    },
-    modal: null, // null | { type: 'pass'|'shop'|'scanner'|'settings', ... }
+    adState: null, // null when empty/unavailable, or { mode: 'image'|'embed', ... }
+    modal: null, // null | { type: 'pass'|'shop'|'scanner'|'settings'|'country', ... }
     toastTimer: null,
     toastMsg: ''
   };
@@ -346,6 +371,7 @@
     state.data = updater(state.data);
     saveAppData(state.data);
     applyThemeClass(state.data.theme);
+    applyLanguageMeta(state.data.language);
     if (!skipFullRender) renderApp();
   }
 
@@ -354,6 +380,7 @@
     var canonicalName = catalogMatch ? catalogMatch.name : payload.name.trim();
     var now = Date.now();
     var savedId = editingId || makeId();
+    var resolvedGroup = Catalog.normalizeGroup(payload.group || (catalogMatch ? catalogMatch.group : 'other'));
 
     updateData(function (prev) {
       var nextShops;
@@ -364,6 +391,7 @@
             id: s.id,
             name: canonicalName,
             color: payload.color,
+            group: resolvedGroup,
             cardNumber: payload.cardNumber,
             cardFormat: payload.cardFormat,
             note: payload.note,
@@ -378,6 +406,7 @@
           id: savedId,
           name: canonicalName,
           color: payload.color,
+          group: resolvedGroup,
           cardNumber: payload.cardNumber,
           cardFormat: payload.cardFormat,
           note: payload.note,
@@ -393,7 +422,8 @@
         shops: nextShops,
         sortBy: prev.sortBy,
         theme: prev.theme,
-        language: prev.language
+        language: prev.language,
+        country: prev.country
       };
     });
 
@@ -410,7 +440,8 @@
         }),
         sortBy: prev.sortBy,
         theme: prev.theme,
-        language: prev.language
+        language: prev.language,
+        country: prev.country
       };
     });
   }
@@ -426,7 +457,8 @@
         }),
         sortBy: prev.sortBy,
         theme: prev.theme,
-        language: prev.language
+        language: prev.language,
+        country: prev.country
       };
     }, true);
   }
@@ -439,7 +471,8 @@
         shops: prev.shops.filter(function (s) { return s.id !== id; }),
         sortBy: prev.sortBy,
         theme: prev.theme,
-        language: prev.language
+        language: prev.language,
+        country: prev.country
       };
     });
     if (target) showToast(t('toasts.deletedShop', { name: target.name }));
@@ -463,7 +496,8 @@
         shops: next,
         sortBy: prev.sortBy,
         theme: prev.theme,
-        language: prev.language
+        language: prev.language,
+        country: prev.country
       };
     });
   }
@@ -473,8 +507,12 @@
     var list = state.data.shops.filter(function (shop) {
       if (state.filterMode === 'favorites' && !shop.favorite) return false;
       if (!query) return true;
+      var groupCode = shop.group || 'other';
+      var groupLabel = t('groups.' + groupCode).toLowerCase();
       return (
         shop.name.toLowerCase().indexOf(query) !== -1 ||
+        groupCode.toLowerCase().indexOf(query) !== -1 ||
+        groupLabel.indexOf(query) !== -1 ||
         (shop.cardNumber && shop.cardNumber.toLowerCase().indexOf(query) !== -1) ||
         (shop.note && shop.note.toLowerCase().indexOf(query) !== -1)
       );
@@ -497,80 +535,195 @@
   }
 
   /* =========================================================================
-     4. ADVERTISEMENT LOADER (809x500 / 1.618:1)
+     4. RESPONSIVE EXTERNAL ADVERTISEMENT LOADER
      ========================================================================= */
-  function isSafeHref(raw) {
+  function isSafeHttpUrl(raw) {
     if (!raw) return false;
     var trimmed = String(raw).trim();
     if (!trimmed) return false;
-    if (trimmed.indexOf('./') === 0 || trimmed.indexOf('/') === 0) return true;
     try {
-      var u = new URL(trimmed, global.location.href);
+      var u = new URL(trimmed, AD_SOURCE_URL);
       return u.protocol === 'http:' || u.protocol === 'https:';
     } catch (_) {
       return false;
     }
   }
 
+  function isSafeAssetUrl(raw) {
+    if (!raw) return false;
+    var trimmed = String(raw).trim();
+    if (!trimmed) return false;
+    if (/^data:image\//i.test(trimmed)) return true;
+    return isSafeHttpUrl(trimmed);
+  }
+
   function resolveRelativeToAdSource(rawUrl, sourceUrl) {
     if (!rawUrl) return '';
+    var trimmed = String(rawUrl).trim();
+    if (/^data:/i.test(trimmed)) return trimmed;
     try {
-      return new URL(String(rawUrl).trim(), new URL(sourceUrl, global.location.href)).href;
+      return new URL(trimmed, sourceUrl).href;
     } catch (_) {
-      return String(rawUrl).trim();
+      return trimmed;
     }
+  }
+
+  function buildAdEmbedSrcdoc(doc, rawHtml, baseHref, token) {
+    var headExtra = '';
+    if (doc && doc.head) {
+      var headNodes = doc.head.querySelectorAll('style, link[rel="stylesheet"], script');
+      for (var i = 0; i < headNodes.length; i++) {
+        headExtra += headNodes[i].outerHTML + '\n';
+      }
+    }
+    var bodyContent = (doc && doc.body && doc.body.innerHTML.trim()) ? doc.body.innerHTML : rawHtml;
+    var resizeScript =
+      '<script>(function(){var T=' + JSON.stringify(token) + ';' +
+      'function send(){var b=document.body,d=document.documentElement;' +
+      'var h=Math.max(b?b.scrollHeight:0,b?b.offsetHeight:0,d?d.offsetHeight:0);' +
+      'try{window.parent.postMessage({type:"cc-ad-resize",token:T,height:h},"*");}catch(_){}}' +
+      'window.addEventListener("load",send);' +
+      'if(typeof ResizeObserver==="function"&&document.body){try{new ResizeObserver(send).observe(document.body);}catch(_){}}' +
+      'setTimeout(send,60);setTimeout(send,350);setTimeout(send,1200);})();<\/script>';
+
+    return '<!doctype html><html><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<base href="' + baseHref.replace(/"/g, '&quot;') + '" target="_blank">' +
+      '<style>html,body{margin:0;padding:0;width:100%;background:transparent;overflow-x:hidden;}' +
+      'body{display:flex;flex-direction:column;align-items:center;justify-content:center;}' +
+      'img,svg,video,canvas,iframe{max-width:100%;height:auto;border:0;}*{box-sizing:border-box;}</style>' +
+      headExtra +
+      '</head><body>' + bodyContent + resizeScript + '</body></html>';
   }
 
   function loadAdConfig() {
-    if (typeof global.fetch !== 'function' || global.location.protocol === 'file:') {
+    if (typeof global.fetch !== 'function') {
       return;
     }
-    var trimmed = String(AD_SOURCE_URL || '').trim();
-    if (!trimmed) return;
+    var sourceUrl = String(AD_SOURCE_URL || '').trim();
+    if (!sourceUrl) return;
 
-    global.fetch(trimmed, { cache: 'no-store' })
-      .then(function (res) { return res.ok ? res.text() : ''; })
-      .then(function (html) {
-        if (!html || typeof DOMParser !== 'function') return;
-        var doc = new DOMParser().parseFromString(html, 'text/html');
-        var anchor = doc.querySelector('a');
-        var img = doc.querySelector('img');
-        var rawHref = anchor ? (anchor.getAttribute('href') || AD_FALLBACK_HREF) : AD_FALLBACK_HREF;
-        var rawImg = img ? (img.getAttribute('src') || img.getAttribute('scr') || '') : '';
-        var alt = img ? (img.getAttribute('alt') || 'Featured offer — 809×500 golden ratio banner') : 'Featured offer';
-        if (rawImg && isSafeHref(rawHref)) {
+    global.fetch(sourceUrl, { cache: 'no-store' })
+      .then(function (res) {
+        if (!res || !res.ok) return '';
+        return res.text();
+      })
+      .then(function (rawHtml) {
+        var stripped = String(rawHtml || '').replace(/<!--[\s\S]*?-->/g, '').trim();
+        if (!stripped || typeof DOMParser !== 'function') {
+          state.adState = null;
+          updateAdSectionDom();
+          return;
+        }
+
+        var doc = new DOMParser().parseFromString(stripped, 'text/html');
+        var bodyEl = doc.body;
+        if (!bodyEl) {
+          state.adState = null;
+          updateAdSectionDom();
+          return;
+        }
+
+        var hasVisualOrCode = bodyEl.querySelectorAll('img, picture, iframe, script, ins, svg, video, canvas, a, object, embed').length > 0;
+        var hasText = Boolean(String(bodyEl.textContent || '').trim());
+        if (!hasVisualOrCode && !hasText) {
+          state.adState = null;
+          updateAdSectionDom();
+          return;
+        }
+
+        var hasComplexMarkup = doc.querySelectorAll('script, iframe, ins, object, embed, video, svg, style, link[rel="stylesheet"]').length > 0;
+        var imgs = bodyEl.querySelectorAll('img');
+        if (!hasComplexMarkup && imgs.length === 1 && !hasText) {
+          var img = imgs[0];
+          var anchor = img.closest ? img.closest('a') : bodyEl.querySelector('a');
+          var rawImg = img.getAttribute('src') || img.getAttribute('scr') || '';
+          var resolvedImg = resolveRelativeToAdSource(rawImg, sourceUrl);
+          if (!isSafeAssetUrl(resolvedImg)) {
+            state.adState = null;
+            updateAdSectionDom();
+            return;
+          }
+          var rawHref = anchor ? (anchor.getAttribute('href') || '') : '';
+          var resolvedHref = rawHref ? resolveRelativeToAdSource(rawHref, sourceUrl) : '';
           state.adState = {
-            href: rawHref,
-            imageSrc: resolveRelativeToAdSource(rawImg, trimmed),
-            alt: alt
+            mode: 'image',
+            href: isSafeHttpUrl(resolvedHref) ? resolvedHref : '',
+            imageSrc: resolvedImg,
+            alt: img.getAttribute('alt') || t('footer.sponsored')
           };
           updateAdSectionDom();
+          return;
         }
+
+        var token = makeId();
+        var baseHref = sourceUrl.slice(0, sourceUrl.lastIndexOf('/') + 1) || sourceUrl;
+        state.adState = {
+          mode: 'embed',
+          token: token,
+          srcdoc: buildAdEmbedSrcdoc(doc, stripped, baseHref, token),
+          height: 0
+        };
+        updateAdSectionDom();
       })
-      .catch(function () {});
+      .catch(function () {
+        if (state.adState !== null) {
+          state.adState = null;
+          updateAdSectionDom();
+        }
+      });
   }
 
   function buildAdSection() {
-    return el('section', { id: 'cc-ad-section', className: 'cc-ad-section', 'aria-label': t('footer.sponsored') }, [
-      el('a', {
-        className: 'cc-ad-link',
-        href: state.adState.href,
-        target: '_blank',
-        rel: 'noopener noreferrer'
-      }, [
-        el('img', {
-          className: 'cc-ad-img',
-          src: state.adState.imageSrc,
-          alt: state.adState.alt,
-          onError: function (ev) {
-            if (ev.target && ev.target.getAttribute('src') !== AD_FALLBACK_IMAGE) {
-              ev.target.setAttribute('src', AD_FALLBACK_IMAGE);
-            }
-          }
+    if (!state.adState) return null;
+
+    if (state.adState.mode === 'image') {
+      var imgEl = el('img', {
+        className: 'cc-ad-img',
+        src: state.adState.imageSrc,
+        alt: state.adState.alt || t('footer.sponsored'),
+        onError: function () {
+          state.adState = null;
+          updateAdSectionDom();
+        }
+      });
+
+      var bannerNode = state.adState.href
+        ? el('a', {
+            className: 'cc-ad-link',
+            href: state.adState.href,
+            target: '_blank',
+            rel: 'noopener noreferrer'
+          }, [imgEl])
+        : el('div', { className: 'cc-ad-box' }, [imgEl]);
+
+      return el('section', { id: 'cc-ad-section', className: 'cc-ad-section', 'aria-label': t('footer.sponsored') }, [
+        bannerNode,
+        el('p', {
+          style: { margin: '0', fontSize: '10px', color: 'var(--text-muted)' },
+          textContent: t('footer.sponsored')
         })
-      ]),
+      ]);
+    }
+
+    var isMeasuring = !(state.adState.height > 4);
+    var frameEl = el('iframe', {
+      id: 'cc-ad-frame',
+      className: 'cc-ad-frame',
+      title: t('footer.sponsored'),
+      sandbox: 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation',
+      srcdoc: state.adState.srcdoc,
+      style: isMeasuring ? { height: '1px' } : { height: state.adState.height + 'px' }
+    });
+
+    return el('section', {
+      id: 'cc-ad-section',
+      className: 'cc-ad-section' + (isMeasuring ? ' is-measuring' : ''),
+      'aria-label': t('footer.sponsored')
+    }, [
+      frameEl,
       el('p', {
-        style: { margin: '0', textAlign: 'right', fontSize: '10px', color: 'var(--text-muted)' },
+        style: { margin: '0', fontSize: '10px', color: 'var(--text-muted)' },
         textContent: t('footer.sponsored')
       })
     ]);
@@ -578,22 +731,37 @@
 
   function updateAdSectionDom() {
     var existing = document.getElementById('cc-ad-section');
+    var nextNode = buildAdSection();
+    if (!nextNode) {
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      return;
+    }
     if (existing && existing.parentNode) {
-      existing.parentNode.replaceChild(buildAdSection(), existing);
+      existing.parentNode.replaceChild(nextNode, existing);
+      return;
+    }
+    var main = document.querySelector('.cc-main');
+    if (main) {
+      var footer = main.querySelector('.cc-footer');
+      if (footer) main.insertBefore(nextNode, footer);
+      else main.appendChild(nextNode);
     }
   }
 
   /* =========================================================================
      5. HOME GRID & POPULAR EMPTY STATE RENDERERS
      ========================================================================= */
-  function buildPopularEmptyState() {
-    var popularShops = Catalog.SHOPS_CATALOG.filter(function (s) { return Boolean(s.popular); });
+  function buildQuickAddGridNode() {
+    var popularShops = typeof Catalog.getQuickAddStores === 'function'
+      ? Catalog.getQuickAddStores(state.data.country || 'GLOBAL', state.quickAddQuery)
+      : Catalog.SHOPS_CATALOG.filter(function (s) { return Boolean(s.popular); });
+
     var cards = popularShops.map(function (store) {
       return el('button', {
         type: 'button',
         className: 'cc-popular-card',
         onClick: function () {
-          openShopModal(null, { name: store.name, color: store.color });
+          openShopModal(null, { name: store.name, color: store.color, group: store.group });
         }
       }, [
         el('div', { className: 'cc-popular-band', style: { backgroundColor: store.color } }),
@@ -602,8 +770,11 @@
             createStoreLogoNode(store.name, store.color, 'size-md')
           ]),
           el('div', { className: 'cc-popular-footer' }, [
-            el('span', { className: 'cc-popular-name', textContent: store.name }),
-            el('span', { style: { color: 'var(--text-muted)', display: 'flex' } }, [icon('plus', 15)])
+            el('div', { style: { minWidth: '0', display: 'flex', flexDirection: 'column', gap: '2px' } }, [
+              el('span', { className: 'cc-popular-name', textContent: store.name }),
+              store.group ? el('span', { className: 'cc-popular-group', textContent: t('groups.' + store.group) }) : null
+            ]),
+            el('span', { style: { color: 'var(--text-muted)', display: 'flex', flexShrink: '0' } }, [icon('plus', 15)])
           ])
         ])
       ]);
@@ -612,15 +783,69 @@
     cards.push(el('button', {
       type: 'button',
       className: 'cc-add-dashed is-compact',
-      onClick: function () { openShopModal(null, null); }
+      onClick: function () {
+        var prefillName = state.quickAddQuery.trim();
+        openShopModal(null, prefillName ? { name: prefillName } : null);
+      }
     }, [
       el('div', { className: 'cc-add-dashed-icon' }, [icon('plus', 20)]),
       el('span', { className: 'cc-add-dashed-label', textContent: t('wallet.addAnotherCard') })
     ]));
 
+    var wrap = el('div', { id: 'cc-quick-add-grid-wrap' });
+    if (popularShops.length === 0 && state.quickAddQuery.trim()) {
+      wrap.appendChild(el('p', {
+        style: { margin: '0 0 12px', fontSize: '13px', color: 'var(--text-muted)' },
+        textContent: t('wallet.noPopularMatches', { query: state.quickAddQuery.trim() })
+      }));
+    }
+    wrap.appendChild(el('div', { className: 'cc-popular-grid' }, cards));
+    return wrap;
+  }
+
+  function updateQuickAddGridInPlace() {
+    var existing = document.getElementById('cc-quick-add-grid-wrap');
+    if (existing && existing.parentNode) {
+      existing.parentNode.replaceChild(buildQuickAddGridNode(), existing);
+    }
+  }
+
+  function buildPopularEmptyState() {
+    var clearBtn = el('button', {
+      type: 'button',
+      className: 'cc-clear-btn',
+      style: { display: state.quickAddQuery ? 'flex' : 'none' },
+      'aria-label': t('wallet.clearSearch'),
+      onClick: function () {
+        state.quickAddQuery = '';
+        searchInput.value = '';
+        clearBtn.style.display = 'none';
+        updateQuickAddGridInPlace();
+        searchInput.focus();
+      }
+    }, [icon('x', 16)]);
+
+    var searchInput = el('input', {
+      type: 'text',
+      className: 'cc-search-input',
+      value: state.quickAddQuery,
+      placeholder: t('wallet.quickAddSearchPlaceholder'),
+      'aria-label': t('wallet.quickAddSearchPlaceholder'),
+      onInput: function (e) {
+        state.quickAddQuery = e.target.value;
+        clearBtn.style.display = state.quickAddQuery ? 'flex' : 'none';
+        updateQuickAddGridInPlace();
+      }
+    });
+
     return el('div', { className: 'cc-popular-wrap' }, [
+      el('div', { className: 'cc-search-wrap cc-quick-search-wrap' }, [
+        el('span', { className: 'cc-search-icon' }, [icon('search', 16)]),
+        searchInput,
+        clearBtn
+      ]),
       el('h2', { className: 'cc-section-title font-display', textContent: t('wallet.quickAddTitle') }),
-      el('div', { className: 'cc-popular-grid' }, cards)
+      buildQuickAddGridNode()
     ]);
   }
 
@@ -723,6 +948,7 @@
         ]);
       }
 
+      var groupLabel = t('groups.' + (shop.group || 'other'));
       var surface = el('button', {
         type: 'button',
         className: 'cc-card-surface',
@@ -735,6 +961,7 @@
         ]),
         el('div', { className: 'cc-card-meta' }, [
           el('h3', { className: 'cc-card-name', textContent: shop.name }),
+          el('span', { className: 'cc-card-group', textContent: groupLabel }),
           subNode
         ])
       ]);
@@ -834,7 +1061,7 @@
           }),
           el('p', {
             style: { margin: '4px 0 0', fontSize: '12px', color: 'rgba(255,255,255,0.86)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-            textContent: shop.note || t('pass.usedTimes', { count: shop.usageCount || 0 })
+            textContent: t('groups.' + (shop.group || 'other')) + ' · ' + (shop.note || t('pass.usedTimes', { count: shop.usageCount || 0 }))
           })
         ])
       ]),
@@ -1062,6 +1289,9 @@
     var initColor = editingShop
       ? editingShop.color
       : (preset && preset.color ? preset.color : (initName ? Catalog.pickShopColor(initName) : Catalog.CARD_COLORS[0].hex));
+    var initGroup = editingShop
+      ? Catalog.normalizeGroup(editingShop.group)
+      : (preset && preset.group ? Catalog.normalizeGroup(preset.group) : Catalog.resolveShopGroup(initName));
 
     state.modal = {
       type: 'shop',
@@ -1069,6 +1299,8 @@
       name: initName,
       color: initColor,
       colorManuallyPicked: Boolean(editingShop || (preset && preset.color)),
+      group: initGroup,
+      groupManuallyPicked: Boolean(editingShop || (preset && preset.group)),
       cardNumber: editingShop ? (editingShop.cardNumber || '') : '',
       cardFormat: editingShop ? (editingShop.cardFormat || 'auto') : 'auto',
       note: editingShop ? (editingShop.note || '') : ''
@@ -1115,6 +1347,7 @@
         upsertShop({
           name: m.name.trim(),
           color: m.color,
+          group: m.group,
           cardNumber: m.cardNumber.trim(),
           cardFormat: m.cardFormat,
           note: m.note.trim()
@@ -1132,6 +1365,8 @@
       textContent: t(isEditing ? 'shopModal.saveBtn' : 'shopModal.createBtn')
     });
 
+    var groupSelectEl = null;
+
     // 1. Shop name input (starts directly at top; filters store picker live)
     var nameInput = el('input', {
       type: 'text',
@@ -1147,6 +1382,10 @@
         if (match && !m.colorManuallyPicked) {
           m.color = match.color;
           refreshSwatches();
+        }
+        if (match && !m.groupManuallyPicked) {
+          m.group = Catalog.normalizeGroup(match.group);
+          if (groupSelectEl) groupSelectEl.value = m.group;
         }
         refreshStorePicker();
       }
@@ -1277,6 +1516,10 @@
             m.name = entry.name;
             m.color = entry.color;
             m.colorManuallyPicked = false;
+            if (!m.groupManuallyPicked) {
+              m.group = Catalog.normalizeGroup(entry.group);
+              if (groupSelectEl) groupSelectEl.value = m.group;
+            }
             nameInput.value = entry.name;
             saveBtn.disabled = false;
             refreshSwatches();
@@ -1293,7 +1536,24 @@
     body.appendChild(pickerSection);
     refreshStorePicker();
 
-    // 5. Card color swatches
+    // 5. Store group / category selector (preset from catalog, editable anytime)
+    groupSelectEl = el('select', {
+      className: 'cc-select',
+      style: { width: '100%', height: '42px', fontSize: '14px', fontWeight: '500' },
+      onChange: function (e) {
+        m.group = Catalog.normalizeGroup(e.target.value);
+        m.groupManuallyPicked = true;
+      }
+    }, (Catalog.SHOP_GROUPS || ['other']).map(function (g) {
+      return el('option', { value: g, textContent: t('groups.' + g) });
+    }));
+    groupSelectEl.value = Catalog.normalizeGroup(m.group);
+    body.appendChild(el('div', { className: 'cc-field' }, [
+      el('label', { className: 'cc-label', textContent: t('shopModal.groupLabel') }),
+      groupSelectEl
+    ]));
+
+    // 6. Card color swatches (expanded palette including Yellow)
     var swatchesEl = el('div', { className: 'cc-swatches' });
     function refreshSwatches() {
       swatchesEl.innerHTML = '';
@@ -1302,7 +1562,8 @@
         swatchesEl.appendChild(el('button', {
           type: 'button',
           className: 'cc-swatch' + (isCurrent ? ' is-active' : ''),
-          style: { backgroundColor: c.hex },
+          style: { backgroundColor: c.hex, color: c.id === 'yellow' ? '#18181B' : '#FFFFFF' },
+          title: c.name,
           'aria-label': c.name,
           onClick: function () {
             m.color = c.hex;
@@ -1318,7 +1579,7 @@
     ]));
     refreshSwatches();
 
-    // 6. Optional note
+    // 7. Optional note
     body.appendChild(el('div', { className: 'cc-field' }, [
       el('label', { className: 'cc-label', textContent: t('shopModal.noteLabel') }),
       el('input', {
@@ -1562,6 +1823,9 @@
 
     var offscreen = document.createElement('canvas');
     var offCtx = offscreen.getContext('2d', { willReadFrequently: true });
+    var lastBarcodeKey = '';
+    var lastBarcodeAt = 0;
+    var lastBarcodeHits = 0;
 
     function tick(ts) {
       if (resolved || !activeScannerCleanup) return;
@@ -1580,9 +1844,32 @@
       offscreen.height = h;
       if (offCtx) {
         offCtx.drawImage(videoEl, 0, 0, w, h);
-        global.ListedScanner.decodeCanvas(offscreen).then(function (res) {
+        global.ListedScanner.decodeCanvas(offscreen, { liveCamera: true }).then(function (res) {
           decoding = false;
-          if (res && !resolved) handleDetected(res);
+          if (!res || resolved) {
+            if (Date.now() - lastBarcodeAt > 1200) {
+              lastBarcodeKey = '';
+              lastBarcodeHits = 0;
+            }
+            return;
+          }
+          if (res.kind === 'qr') {
+            handleDetected(res);
+            return;
+          }
+          // Require 2 consecutive matching frames within 1200ms for 1D barcodes on live camera
+          var now = Date.now();
+          var key = (res.format || '') + ':' + res.value;
+          if (key === lastBarcodeKey && now - lastBarcodeAt <= 1200) {
+            lastBarcodeHits += 1;
+          } else {
+            lastBarcodeKey = key;
+            lastBarcodeHits = 1;
+          }
+          lastBarcodeAt = now;
+          if (lastBarcodeHits >= 2) {
+            handleDetected(res);
+          }
         }).catch(function () {
           decoding = false;
         });
@@ -1702,10 +1989,32 @@
       themeGrid
     ]));
 
+    // Country / Region (controls Quick Add stores)
+    var countrySelect = el('select', {
+      className: 'cc-select',
+      style: { height: '42px', fontSize: '14px', fontWeight: '500', maxWidth: '220px' },
+      onChange: function (e) {
+        updateData(function (prev) {
+          return Object.assign({}, prev, { country: e.target.value });
+        });
+        renderSettingsModal();
+      }
+    }, (Catalog.SUPPORTED_COUNTRIES || []).map(function (c) {
+      return el('option', { value: c.code, textContent: (c.flag ? c.flag + ' ' : '') + c.name });
+    }));
+    countrySelect.value = state.data.country || 'GLOBAL';
+    body.appendChild(el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' } }, [
+      el('div', {}, [
+        el('p', { style: { margin: '0', fontSize: '14px', fontWeight: '600' }, textContent: t('settings.country') }),
+        el('p', { style: { margin: '2px 0 0', fontSize: '12px', color: 'var(--text-muted)' }, textContent: t('settings.countryDesc') })
+      ]),
+      countrySelect
+    ]));
+
     // Language
     var langSelect = el('select', {
       className: 'cc-select',
-      style: { height: '42px', fontSize: '14px', fontWeight: '500' },
+      style: { height: '42px', fontSize: '14px', fontWeight: '500', maxWidth: '220px' },
       onChange: function (e) {
         updateData(function (prev) {
           return Object.assign({}, prev, { language: e.target.value });
@@ -1871,7 +2180,11 @@
             textContent: t('settings.resetConfirmBtn'),
             onClick: function () {
               updateData(function (prev) {
-                return Object.assign(createDefaultData(), { theme: prev.theme, language: prev.language });
+                return Object.assign(createDefaultData(), {
+                  theme: prev.theme,
+                  language: prev.language,
+                  country: prev.country
+                });
               });
               m.confirmReset = false;
               showToast(t('toasts.resetDone'));
@@ -1886,6 +2199,173 @@
     dialog.appendChild(body);
     dialog.appendChild(el('div', { className: 'cc-modal-footer' }, [
       el('button', { type: 'button', className: 'cc-btn-dark', textContent: t('settings.close'), onClick: closeModal })
+    ]));
+
+    backdrop.appendChild(dialog);
+    layer.appendChild(backdrop);
+  }
+
+  /* ---- First-Use Country & Language Setup Modal ---- */
+  function orderItemsWithDefaultFirst(list, keyProp, defaultVal) {
+    var items = (list || []).slice();
+    if (!defaultVal) return items;
+    var first = null;
+    var rest = [];
+    for (var i = 0; i < items.length; i++) {
+      if (!first && items[i][keyProp] === defaultVal) {
+        first = items[i];
+      } else {
+        rest.push(items[i]);
+      }
+    }
+    return first ? [first].concat(rest) : items;
+  }
+
+  function openCountryModal() {
+    var browserCountry = typeof Catalog.detectBrowserCountry === 'function'
+      ? Catalog.detectBrowserCountry()
+      : 'GLOBAL';
+    var browserLang = typeof I18n.detectBrowserLanguage === 'function'
+      ? I18n.detectBrowserLanguage()
+      : 'en';
+    var initialCountry = state.data.country || browserCountry || 'GLOBAL';
+    var initialLang = state.data.language || browserLang || 'en';
+
+    state.modal = {
+      type: 'country',
+      defaultCountry: initialCountry,
+      selected: initialCountry,
+      countryManuallyPicked: Boolean(state.data.country),
+      defaultLanguage: initialLang,
+      selectedLanguage: initialLang
+    };
+    renderCountryModal();
+
+    if (!state.data.country && typeof Catalog.detectCountryByIP === 'function') {
+      Catalog.detectCountryByIP(3000).then(function (ipCountry) {
+        if (!ipCountry) return;
+        if (!state.modal || state.modal.type !== 'country') return;
+        if (state.modal.countryManuallyPicked) return;
+        state.modal.defaultCountry = ipCountry;
+        state.modal.selected = ipCountry;
+        renderCountryModal();
+      });
+    }
+  }
+
+  function commitWelcomeSetup() {
+    if (!state.modal || state.modal.type !== 'country') return;
+    var m = state.modal;
+    updateData(function (prev) {
+      return Object.assign({}, prev, {
+        country: m.selected || m.defaultCountry || 'GLOBAL',
+        language: m.selectedLanguage || m.defaultLanguage || 'en'
+      });
+    });
+    closeModal();
+  }
+
+  function renderCountryModal() {
+    var layer = document.getElementById('cc-modal-layer');
+    if (!layer || !state.modal || state.modal.type !== 'country') return;
+    var m = state.modal;
+    layer.innerHTML = '';
+
+    if (activeKeyHandler) document.removeEventListener('keydown', activeKeyHandler);
+    activeKeyHandler = function (e) {
+      if (e.key === 'Escape') {
+        commitWelcomeSetup();
+      }
+    };
+    document.addEventListener('keydown', activeKeyHandler);
+
+    var backdrop = el('div', {
+      className: 'cc-backdrop',
+      role: 'presentation'
+    });
+
+    var dialog = el('div', {
+      className: 'cc-modal',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': t('countryModal.title')
+    });
+
+    dialog.appendChild(el('div', { className: 'cc-modal-header' }, [
+      el('h2', { className: 'cc-modal-title font-display', textContent: t('countryModal.title') }),
+      el('button', {
+        type: 'button',
+        className: 'cc-close-btn',
+        'aria-label': t('scanner.close'),
+        onClick: commitWelcomeSetup
+      }, [icon('x', 18)])
+    ]));
+
+    var body = el('div', { className: 'cc-modal-body', style: { gap: '16px' } });
+    body.appendChild(el('p', {
+      style: { margin: '0', fontSize: '14px', lineHeight: '1.5', color: 'var(--text-secondary)' },
+      textContent: t('countryModal.subtitle')
+    }));
+
+    var orderedCountries = orderItemsWithDefaultFirst(
+      Catalog.SUPPORTED_COUNTRIES || [],
+      'code',
+      m.defaultCountry || 'GLOBAL'
+    );
+    var countrySelect = el('select', {
+      id: 'cc-welcome-country',
+      className: 'cc-select',
+      style: { width: '100%', height: '44px', fontSize: '14px', fontWeight: '500' },
+      onChange: function (e) {
+        m.selected = e.target.value;
+        m.countryManuallyPicked = true;
+      }
+    }, orderedCountries.map(function (c) {
+      return el('option', {
+        value: c.code,
+        textContent: (c.flag ? c.flag + ' ' : '') + c.name
+      });
+    }));
+    countrySelect.value = m.selected || m.defaultCountry || 'GLOBAL';
+
+    body.appendChild(el('div', { className: 'cc-field' }, [
+      el('label', { className: 'cc-label', htmlFor: 'cc-welcome-country', textContent: t('settings.country') }),
+      countrySelect
+    ]));
+
+    var orderedLanguages = orderItemsWithDefaultFirst(
+      I18n.SUPPORTED_LANGUAGES || [],
+      'code',
+      m.defaultLanguage || 'en'
+    );
+    var langSelect = el('select', {
+      id: 'cc-welcome-language',
+      className: 'cc-select',
+      style: { width: '100%', height: '44px', fontSize: '14px', fontWeight: '500' },
+      onChange: function (e) {
+        m.selectedLanguage = e.target.value;
+        updateData(function (prev) {
+          return Object.assign({}, prev, { language: m.selectedLanguage });
+        });
+      }
+    }, orderedLanguages.map(function (l) {
+      return el('option', { value: l.code, textContent: l.label });
+    }));
+    langSelect.value = m.selectedLanguage || m.defaultLanguage || 'en';
+
+    body.appendChild(el('div', { className: 'cc-field' }, [
+      el('label', { className: 'cc-label', htmlFor: 'cc-welcome-language', textContent: t('settings.language') }),
+      langSelect
+    ]));
+
+    dialog.appendChild(body);
+    dialog.appendChild(el('div', { className: 'cc-modal-footer' }, [
+      el('button', {
+        type: 'button',
+        className: 'cc-btn-primary',
+        textContent: t('countryModal.confirm'),
+        onClick: commitWelcomeSetup
+      })
     ]));
 
     backdrop.appendChild(dialog);
@@ -1994,6 +2474,33 @@
     ]);
   }
 
+  function copyTextFallback(text, onDone) {
+    if (global.navigator && global.navigator.clipboard && typeof global.navigator.clipboard.writeText === 'function') {
+      global.navigator.clipboard.writeText(text).then(function () {
+        if (onDone) onDone();
+      }).catch(function () {
+        execCommandCopy(text, onDone);
+      });
+      return;
+    }
+    execCommandCopy(text, onDone);
+  }
+
+  function execCommandCopy(text, onDone) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (onDone) onDone();
+    } catch (_) {}
+  }
+
   function buildFooter() {
     return el('footer', { className: 'cc-footer' }, [
       el('button', {
@@ -2001,30 +2508,39 @@
         className: 'cc-footer-link',
         textContent: t('footer.share'),
         onClick: function () {
-          var shareUrl = global.location && global.location.href && global.location.href.indexOf('about:') !== 0
+          var shareUrl = (global.location && global.location.href && /^https?:/i.test(global.location.href))
             ? global.location.href
-            : 'https://customercard.app';
+            : 'https://github.com/igebeauty/card';
+          var shareTitle = t('footer.shareTitle');
+          var shareText = t('footer.shareText');
+          var combined = shareTitle + '\n' + shareText + '\n' + shareUrl;
+
           if (global.navigator && typeof global.navigator.share === 'function') {
-            global.navigator.share({ title: t('app.name'), url: shareUrl }).catch(function () {});
-            return;
+            try {
+              global.navigator.share({
+                title: shareTitle,
+                text: shareText,
+                url: shareUrl
+              }).catch(function (err) {
+                if (err && err.name === 'AbortError') return;
+                copyTextFallback(combined, function () { showToast(t('footer.shareCopied')); });
+              });
+              return;
+            } catch (_) {}
           }
-          if (global.navigator && global.navigator.clipboard) {
-            global.navigator.clipboard.writeText(shareUrl).then(function () {
-              showToast(t('footer.shareCopied'));
-            }).catch(function () {});
-          }
+          copyTextFallback(combined, function () { showToast(t('footer.shareCopied')); });
         }
       }),
       el('a', {
         className: 'cc-footer-link',
-        href: 'https://x.com',
+        href: 'https://ige.beauty',
         target: '_blank',
         rel: 'noopener noreferrer',
         textContent: t('footer.follow')
       }),
       el('a', {
         className: 'cc-footer-link',
-        href: 'https://github.com',
+        href: 'https://github.com/igebeauty/card',
         target: '_blank',
         rel: 'noopener noreferrer',
         textContent: t('footer.github')
@@ -2037,6 +2553,7 @@
     if (!root) return;
 
     applyThemeClass(state.data.theme);
+    applyLanguageMeta(state.data.language);
 
     var mainBody = el('div', { className: 'cc-main-body' });
     if (state.data.shops.length === 0) {
@@ -2063,6 +2580,7 @@
       if (state.modal.type === 'pass') renderPassModal();
       else if (state.modal.type === 'shop') renderShopModal();
       else if (state.modal.type === 'settings') renderSettingsModal();
+      else if (state.modal.type === 'country') renderCountryModal();
     }
     renderToast();
   }
@@ -2070,8 +2588,31 @@
   /* =========================================================================
      8. BOOTSTRAP
      ========================================================================= */
+  function handleAdResizeMessage(ev) {
+    var data = ev && ev.data;
+    if (!data || data.type !== 'cc-ad-resize') return;
+    if (!state.adState || state.adState.mode !== 'embed' || data.token !== state.adState.token) return;
+    var frameEl = document.getElementById('cc-ad-frame');
+    if (frameEl && ev.source && ev.source !== frameEl.contentWindow) return;
+
+    var rawH = Number(data.height);
+    if (!isFinite(rawH) || rawH <= 4) {
+      state.adState.height = 0;
+      var secEmpty = document.getElementById('cc-ad-section');
+      if (secEmpty) secEmpty.classList.add('is-measuring');
+      return;
+    }
+
+    var clamped = Math.min(Math.max(Math.ceil(rawH), 24), 900);
+    state.adState.height = clamped;
+    var sec = document.getElementById('cc-ad-section');
+    if (sec) sec.classList.remove('is-measuring');
+    if (frameEl) frameEl.style.height = clamped + 'px';
+  }
+
   function init() {
     applyThemeClass(state.data.theme);
+    applyLanguageMeta(state.data.language);
     try {
       var mq = global.matchMedia('(prefers-color-scheme: dark)');
       if (mq && typeof mq.addEventListener === 'function') {
@@ -2081,7 +2622,14 @@
       }
     } catch (_) {}
 
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('message', handleAdResizeMessage);
+    }
+
     renderApp();
+    if (!state.data.country && state.data.shops.length === 0) {
+      openCountryModal();
+    }
     loadAdConfig();
   }
 
