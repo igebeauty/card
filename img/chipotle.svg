@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 110" role="img" aria-label="Chipotle">
+  <circle cx="54" cy="55" r="34" fill="#441500"/>
+  <path d="M46 38c11 4 18 16 14 31-10-4-16-14-14-31z" fill="#A81612"/>
+  <text x="158" y="63" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="27" font-weight="900" letter-spacing="1" fill="#441500">CHIPOTLE</text>
+</svg>

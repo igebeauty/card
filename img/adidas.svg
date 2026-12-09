@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 120" role="img" aria-label="Adidas">
+  <polygon points="48,84 70,84 58,64 36,64" fill="#18181B"/>
+  <polygon points="82,84 104,84 82,46 60,46" fill="#18181B"/>
+  <polygon points="116,84 138,84 106,28 84,28" fill="#18181B"/>
+  <text x="110" y="106" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="800" letter-spacing="3" fill="#18181B">adidas</text>
+</svg>

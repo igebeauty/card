@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 110" role="img" aria-label="Yves Rocher">
+  <path d="M52 24c14 14 14 34 0 48-14-14-14-34 0-48z" fill="#4A773C"/>
+  <path d="M52 72c-16-6-26-20-26-34 14 4 24 16 26 34z" fill="#74A543"/>
+  <path d="M52 72c16-6 26-20 26-34-14 4-24 16-26 34z" fill="#74A543"/>
+  <text x="92" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" letter-spacing="1.5" fill="#2E5224">YVES</text>
+  <text x="92" y="79" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="700" letter-spacing="1.5" fill="#2E5224">ROCHER</text>
+</svg>

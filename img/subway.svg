@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 100" role="img" aria-label="Subway">
+  <rect x="8" y="16" width="244" height="68" rx="14" fill="#008C15"/>
+  <path d="M22 50l14-12v7h14v10H36v7L22 50z" fill="#FFC600"/>
+  <path d="M238 50l-14-12v7h-14v10h14v7l14-12z" fill="#FFFFFF"/>
+  <text x="130" y="61" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="900" letter-spacing="1.5" fill="#FFC600">SUBWAY</text>
+</svg>

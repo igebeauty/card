@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" role="img" aria-label="McDonald's">
+  <rect x="20" y="10" width="180" height="120" rx="22" fill="#DA291C"/>
+  <path d="M62 108V54c0-20 11-33 24-33s24 13 24 33v40h-14V54c0-11-4.5-18-10-18s-10 7-10 18v54H62zm48 0V54c0-20 11-33 24-33s24 13 24 33v54h-14V54c0-11-4.5-18-10-18s-10 7-10 18v54h-14z" fill="#FFC72C"/>
+</svg>

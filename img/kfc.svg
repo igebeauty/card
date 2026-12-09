@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 120" role="img" aria-label="KFC">
+  <rect x="20" y="14" width="180" height="92" rx="16" fill="#E4002B"/>
+  <rect x="34" y="14" width="24" height="92" fill="#FFFFFF" opacity="0.18"/>
+  <rect x="162" y="14" width="24" height="92" fill="#FFFFFF" opacity="0.18"/>
+  <text x="110" y="76" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="900" font-style="italic" letter-spacing="3" fill="#FFFFFF">KFC</text>
+</svg>

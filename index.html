@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>CustomerCard — Loyalty Card Wallet</title>
+  <meta name="description" content="A fast, offline-first customer and loyalty card wallet with big shop logo tiles and QR/barcode scanning." />
+  <meta property="og:title" content="CustomerCard — Loyalty Card Wallet" />
+  <meta property="og:description" content="Store all your customer and loyalty cards in one place with instant QR and barcode scanning." />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#F5F5F4" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2318181B'/%3E%3Crect x='13' y='19' width='38' height='26' rx='5' fill='none' stroke='%23FFFFFF' stroke-width='3.5'/%3E%3Cpath d='M19 28h10M19 36h26' stroke='%2360A5FA' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/app.css" />
+  <script>
+    (function() {
+      try {
+        var raw = localStorage.getItem('listed_wallet_v1') || localStorage.getItem('listed_shopping_app_v2');
+        var theme = 'system';
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system')) {
+            theme = parsed.theme;
+          }
+        }
+        var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDark) document.documentElement.classList.add('dark');
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>
+    <div style="font-family:system-ui,sans-serif;max-width:480px;margin:48px auto;padding:24px;border:1px solid #e4e4e7;border-radius:16px;background:#fff;color:#18181b;">
+      <h1 style="margin:0 0 8px;font-size:18px;">JavaScript Required</h1>
+      <p style="margin:0;font-size:14px;color:#52525b;">Enable JavaScript in your browser to open CustomerCard.</p>
+    </div>
+  </noscript>
+  <script>
+    window.__CC_BOOT_ERROR__ = '';
+    window.addEventListener('error', function(ev) {
+      if (!window.__CC_BOOT_ERROR__ && ev && ev.message) {
+        window.__CC_BOOT_ERROR__ = ev.message;
+      }
+    });
+  </script>
+  <script src="./js/generator.js"></script>
+  <script src="./js/scanner.js"></script>
+  <script src="./js/catalog.js" onerror="window.__CC_APP_SCRIPT_FAILED__=true"></script>
+  <script src="./js/i18n.js" onerror="window.__CC_APP_SCRIPT_FAILED__=true"></script>
+  <script src="./js/wallet.js" onerror="window.__CC_APP_SCRIPT_FAILED__=true"></script>
+  <script>
+    setTimeout(function() {
+      var root = document.getElementById('root');
+      if (root && root.childElementCount === 0) {
+        var missing = Boolean(window.__CC_APP_SCRIPT_FAILED__);
+        var errMsg = window.__CC_BOOT_ERROR__ || '';
+        root.innerHTML =
+          '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:48px auto;padding:24px;border:1px solid #e4e4e7;border-radius:16px;background:#ffffff;color:#18181b;line-height:1.5;">' +
+          '<h1 style="margin:0 0 8px;font-size:18px;font-weight:700;">CustomerCard could not start</h1>' +
+          '<p style="margin:0 0 12px;font-size:14px;color:#52525b;">' +
+          (missing
+            ? 'Could not load the static app scripts in <code>./js/</code>. Make sure you extracted the entire ZIP archive (including <code>css/</code>, <code>img/</code>, <code>js/</code>, and <code>ad/</code>) into a folder before opening <code>index.html</code>.'
+            : 'The app bundle did not finish mounting into the page.' + (errMsg ? ' Error: <code>' + String(errMsg).replace(/[<>&]/g, '') + '</code>' : '')) +
+          '</p>' +
+          '<p style="margin:0;font-size:13px;color:#71717a;">If you are hosting this site, upload all extracted files and folders together while keeping their folder structure.</p>' +
+          '</div>';
+      }
+    }, 500);
+  </script>
+</body>
+</html>

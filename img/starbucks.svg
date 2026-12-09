@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" role="img" aria-label="Starbucks">
+  <circle cx="54" cy="60" r="38" fill="#00704A"/>
+  <circle cx="54" cy="60" r="28" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+  <polygon points="54,37 59,51 74,51 62,60 66,74 54,65 42,74 46,60 34,51 49,51" fill="#FFFFFF"/>
+  <text x="104" y="68" font-family="Arial, Helvetica, sans-serif" font-size="23" font-weight="800" letter-spacing="1" fill="#00704A">STARBUCKS</text>
+</svg>

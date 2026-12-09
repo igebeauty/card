@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150" role="img" aria-label="Burger King">
+  <path d="M36 48c0-20 24-32 54-32s54 12 54 32H36z" fill="#F58025"/>
+  <path d="M36 102c0 20 24 32 54 32s54-12 54-32H36z" fill="#F58025"/>
+  <text x="90" y="72" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="900" fill="#D62300">BURGER</text>
+  <text x="90" y="95" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="900" fill="#D62300">KING</text>
+</svg>

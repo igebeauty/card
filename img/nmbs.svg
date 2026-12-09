@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 120" role="img" aria-label="NMBS">
+  <ellipse cx="64" cy="60" rx="46" ry="34" fill="none" stroke="#0066B3" stroke-width="8"/>
+  <path d="M47 41h21c8 0 13 4 13 10 0 4-2.5 7.2-6.5 8.5 5 1.2 8 4.8 8 9.8 0 6.5-5.5 10.7-14 10.7H47V41zm11 15h8.5c3.6 0 5.5-1.5 5.5-4s-1.9-3.8-5.5-3.8H58V56zm0 16.5h9.5c4 0 6-1.6 6-4.4s-2-4.4-6-4.4H58v8.8z" fill="#0066B3"/>
+  <text x="124" y="71" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="800" letter-spacing="1" fill="#0066B3">NMBS</text>
+</svg>
